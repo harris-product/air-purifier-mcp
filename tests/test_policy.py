@@ -22,7 +22,9 @@ def make(hour, spec="22:00-07:00"):
     return sim, PurifierController(sim, policy)
 
 
-@pytest.mark.parametrize("hour,active", [(21, False), (22, True), (3, True), (7, False), (12, False)])
+@pytest.mark.parametrize(
+    "hour,active", [(21, False), (22, True), (3, True), (7, False), (12, False)]
+)
 def test_window_wraps_midnight(hour, active):
     assert QuietHours.parse("22:00-07:00").active(at(hour)()) is active
 

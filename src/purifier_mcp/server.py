@@ -9,16 +9,20 @@ Run against the real ESP32:
 Optional settings:
     PURIFIER_QUIET_HOURS  default "22:00-07:00"; empty string disables
     PURIFIER_TZ           default "Europe/London"
+    PURIFIER_LOG          audit log path, default ~/.air-purifier-mcp/actions.jsonl
+                          (in --simulate mode the log is kept in memory unless set)
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 from typing import Literal
 
 from mcp.server.mcpserver import MCPServer
 
+from .audit import AuditLog
 from .backends import ESPHomePurifier, SimulatedPurifier
 from .controller import ControlError, PurifierController
 from .model import Speed
@@ -31,7 +35,8 @@ mcp = MCPServer(
         "status LEDs afterwards, so the returned state is what the device actually shows. "
         "Call get_status before acting if you are unsure of the current state. "
         "Speed 3 and jet clean are blocked during quiet hours; only pass override_reason "
-        "when the person has explicitly asked for that mode, and quote their request."
+        "when the person has explicitly asked for that mode, and quote their request. "
+        "Use get_history to answer questions about what has been changed and when."
     ),
 )
 _controller: PurifierController | None = None
@@ -93,17 +98,29 @@ async def set_timer(hours: Literal[0, 1, 2, 4]) -> dict:
     return await _run(_ctrl().set_timer(hours))
 
 
+@mcp.tool()
+async def get_history(limit: int = 20) -> dict:
+    """Recent actions, newest first: what was asked, state before and after,
+    buttons pressed, and any refusals or overrides."""
+    limit = max(1, min(limit, 200))
+    return {"ok": True, "actions": _ctrl().history(limit)}
+
+
 def main() -> None:
     global _controller
     p = argparse.ArgumentParser(description="MCP server for a modded Muji air purifier")
     p.add_argument("--simulate", action="store_true", help="use the simulator instead of hardware")
     args = p.parse_args()
 
-    if args.simulate or not os.environ.get("PURIFIER_HOST"):
+    simulate = args.simulate or not os.environ.get("PURIFIER_HOST")
+    if simulate:
         backend = SimulatedPurifier()
+        log_path = os.environ.get("PURIFIER_LOG")
+        audit = AuditLog(Path(log_path).expanduser() if log_path else None)
     else:
         backend = ESPHomePurifier(os.environ["PURIFIER_HOST"], os.environ.get("PURIFIER_KEY"))
-    _controller = PurifierController(backend, Policy.from_env())
+        audit = AuditLog.from_env()
+    _controller = PurifierController(backend, Policy.from_env(), audit)
     mcp.run()
 
 
