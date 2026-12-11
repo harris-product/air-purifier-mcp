@@ -5,6 +5,10 @@ Run with the simulator (no hardware):
 
 Run against the real ESP32:
     PURIFIER_HOST=purifier.local PURIFIER_KEY=<api key> purifier-mcp
+
+Optional settings:
+    PURIFIER_QUIET_HOURS  default "22:00-07:00"; empty string disables
+    PURIFIER_TZ           default "Europe/London"
 """
 
 from __future__ import annotations
@@ -18,13 +22,16 @@ from mcp.server.mcpserver import MCPServer
 from .backends import ESPHomePurifier, SimulatedPurifier
 from .controller import ControlError, PurifierController
 from .model import Speed
+from .policy import Policy, PolicyViolation
 
 mcp = MCPServer(
     "muji-purifier",
     instructions=(
         "Controls a Muji Jet Cleaning air purifier. Every action reads the purifier's "
         "status LEDs afterwards, so the returned state is what the device actually shows. "
-        "Call get_status before acting if you are unsure of the current state."
+        "Call get_status before acting if you are unsure of the current state. "
+        "Speed 3 and jet clean are blocked during quiet hours; only pass override_reason "
+        "when the person has explicitly asked for that mode, and quote their request."
     ),
 )
 _controller: PurifierController | None = None
@@ -40,6 +47,8 @@ async def _run(coro) -> dict:
     try:
         state = await coro
         return {"ok": True, "state": state.to_dict()}
+    except PolicyViolation as e:
+        return {"ok": False, "blocked_by_policy": True, "error": str(e)}
     except (ControlError, ValueError) as e:
         return {"ok": False, "error": str(e)}
 
@@ -57,15 +66,25 @@ async def set_power(on: bool) -> dict:
 
 
 @mcp.tool()
-async def set_speed(speed: Literal["1", "2", "3", "auto"]) -> dict:
-    """Set fan speed: 1 (quiet), 2, 3 (max), or auto (follows the air-quality sensor)."""
-    return await _run(_ctrl().set_speed(Speed(speed)))
+async def set_speed(
+    speed: Literal["1", "2", "3", "auto"], override_reason: str | None = None
+) -> dict:
+    """Set fan speed: 1 (quiet), 2, 3 (max), or auto (follows the air-quality sensor).
+
+    Speed 3 is blocked during quiet hours. Set override_reason only if the person
+    explicitly asked for it, quoting what they said.
+    """
+    return await _run(_ctrl().set_speed(Speed(speed), override_reason))
 
 
 @mcp.tool()
-async def set_jet_clean(on: bool) -> dict:
-    """Turn jet clean (short high-power boost) on or off."""
-    return await _run(_ctrl().set_jet_clean(on))
+async def set_jet_clean(on: bool, override_reason: str | None = None) -> dict:
+    """Turn jet clean (short high-power boost) on or off.
+
+    Turning it on is blocked during quiet hours. Set override_reason only if the
+    person explicitly asked for it, quoting what they said.
+    """
+    return await _run(_ctrl().set_jet_clean(on, override_reason))
 
 
 @mcp.tool()
@@ -84,7 +103,7 @@ def main() -> None:
         backend = SimulatedPurifier()
     else:
         backend = ESPHomePurifier(os.environ["PURIFIER_HOST"], os.environ.get("PURIFIER_KEY"))
-    _controller = PurifierController(backend)
+    _controller = PurifierController(backend, Policy.from_env())
     mcp.run()
 
 

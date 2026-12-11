@@ -4,12 +4,16 @@ The purifier's buttons only step through modes, so "set speed to 3" means
 "press until the speed-3 LED is lit". Reading the LEDs after every change
 means the agent always reports the real state, even if someone pressed a
 button by hand in the meantime.
+
+Every request is checked against the operating policy before any button
+is pressed.
 """
 
 from __future__ import annotations
 
 from .backends import PurifierBackend
 from .model import SPEED_CYCLE, TIMER_CYCLE, Button, PurifierState, Speed, presses_needed
+from .policy import Policy
 
 
 class ControlError(RuntimeError):
@@ -17,8 +21,14 @@ class ControlError(RuntimeError):
 
 
 class PurifierController:
-    def __init__(self, backend: PurifierBackend, max_attempts: int = 2) -> None:
+    def __init__(
+        self,
+        backend: PurifierBackend,
+        policy: Policy | None = None,
+        max_attempts: int = 2,
+    ) -> None:
         self.backend = backend
+        self.policy = policy or Policy(quiet_hours=None)
         self.max_attempts = max_attempts
 
     async def status(self) -> PurifierState:
@@ -32,7 +42,8 @@ class PurifierController:
             await self.backend.press(Button.POWER)
         return await self._verify(lambda s: s.power == on, f"power={'on' if on else 'off'}")
 
-    async def set_speed(self, target: Speed) -> PurifierState:
+    async def set_speed(self, target: Speed, override_reason: str | None = None) -> PurifierState:
+        self.policy.check_speed(target, override_reason)
         await self._require_on()
         for _ in range(self.max_attempts):
             state = await self.backend.read_state()
@@ -40,7 +51,8 @@ class PurifierController:
                 await self.backend.press(Button.SPEED)
         return await self._verify(lambda s: s.speed == target, f"speed={target.value}")
 
-    async def set_jet_clean(self, on: bool) -> PurifierState:
+    async def set_jet_clean(self, on: bool, override_reason: str | None = None) -> PurifierState:
+        self.policy.check_jet_clean(on, override_reason)
         await self._require_on()
         for _ in range(self.max_attempts):
             state = await self.backend.read_state()
