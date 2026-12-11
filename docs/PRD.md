@@ -19,6 +19,8 @@ The Muji Jet Cleaning purifier is a small, low-risk stand-in for that problem: f
 2. Every reported state comes from the device's own LEDs, never from the agent's memory.
 3. Manual use of the purifier keeps working exactly as before.
 4. Anyone can run and test the software without owning the hardware.
+5. Loud modes can't be triggered overnight without an explicit, logged human request.
+6. Every agent action can be reviewed afterwards.
 
 ## Non-goals
 
@@ -51,6 +53,7 @@ ESP32 inside the case, isolated from the purifier's circuit by optocouplers. It 
 ## Milestones
 
 1. ✅ MCP server, closed-loop controller and simulator, with tests
+1b. ✅ Quiet hours policy and audit log
 2. ⏳ Teardown: map buttons, LEDs and power rail
 3. ⏳ Wire, flash, verify each button and LED
 4. ⏳ Two-week live run, fill in success measures

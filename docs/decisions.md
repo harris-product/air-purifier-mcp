@@ -4,6 +4,16 @@ Short records of choices made and why. Newest first.
 
 ---
 
+### 006 · Log every request, including refusals
+**Decision:** Each control request writes one append-only JSONL line: time, request, state before and after (from the LEDs), buttons pressed, error, override reason. Status reads aren't logged.
+**Why:** The first question anyone asks about an agent operating equipment is "what did it do, and why?" Recording refusals matters as much as actions: it shows the guardrail working. JSONL keeps it greppable and easy to ship to a real log pipeline later.
+**Trade-off:** The file grows forever. At a few dozen actions a day that's years before it matters; rotation can come later.
+
+### 005 · Quiet hours are enforced in code, not in the prompt
+**Decision:** Speed 3 and jet clean are refused overnight before any button is pressed. The only way past is an `override_reason` quoting the person, which is logged.
+**Why:** A prompt instruction is a suggestion; a code check is an interlock. The agent gets a clear, structured refusal (`blocked_by_policy: true`) so it can explain the rule rather than retry blindly. Requiring a quoted reason, and logging it, makes overrides deliberate and reviewable.
+**Options considered:** Prompt-only rule (unenforceable); hard block with no override (annoying when someone burns the toast at 23:00); separate human-approval step (right for a factory, overkill for a living room).
+
 ### 004 · Child lock is not an agent tool
 **Decision:** The MCP server cannot engage or release child lock.
 **Why:** Child lock exists to stop people changing the purifier. If an agent can set it, a person standing at the device can be locked out by software they can't see. Agents act; humans keep the override.
