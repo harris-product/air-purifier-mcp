@@ -1,4 +1,4 @@
-# muji-purifier-mcp
+# air-purifier-mcp
 
 **Giving an AI agent safe, closed-loop control of a device that has no API.**
 
@@ -33,8 +33,8 @@ Child lock is intentionally **not** exposed. [Here's why.](docs/decisions.md)
 ## Try it without the hardware
 
 ```bash
-git clone https://github.com/harris-product/muji-purifier-mcp
-cd muji-purifier-mcp
+git clone https://github.com/harris-product/air-purifier-mcp
+cd air-purifier-mcp
 pip install -e ".[dev]"
 pytest                      # 9 tests, including manual-press drift
 purifier-mcp --simulate     # MCP server over stdio
