@@ -1,0 +1,83 @@
+# ESPHome firmware for the ESP32-C3 SuperMini inside the Muji purifier.
+#
+# STATUS: template. Pin numbers are placeholders until the control board
+# is mapped at teardown (see docs/hardware.md). Every TODO(teardown) must
+# be resolved before flashing.
+#
+# Design:
+#   - Each purifier button is "pressed" by an ESP32 GPIO driving a PC817
+#     optocoupler wired across the switch. The ESP32 never shares a circuit
+#     with the purifier's board.
+#   - Each status LED is read through a second optocoupler, so the MCP
+#     server knows the real state instead of guessing.
+
+esphome:
+  name: muji-purifier
+  friendly_name: Muji Purifier
+
+esp32:
+  board: esp32-c3-devkitm-1
+  framework:
+    type: esp-idf
+
+logger:
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Muji-Purifier-Fallback"
+
+# ---------------------------------------------------------------------------
+# Button outputs: GPIO -> optocoupler LED -> transistor across the switch.
+# ---------------------------------------------------------------------------
+output:
+  - { platform: gpio, id: out_power, pin: GPIO0 }       # TODO(teardown)
+  - { platform: gpio, id: out_speed, pin: GPIO1 }       # TODO(teardown)
+  - { platform: gpio, id: out_jet_clean, pin: GPIO2 }   # TODO(teardown)
+  - { platform: gpio, id: out_timer, pin: GPIO3 }       # TODO(teardown)
+
+script:
+  - id: tap
+    parameters: { which: int }
+    mode: queued
+    then:
+      - lambda: |-
+          auto outs = std::vector<esphome::output::BinaryOutput*>{
+            id(out_power), id(out_speed), id(out_jet_clean), id(out_timer)};
+          outs[which]->turn_on();
+      - delay: 150ms   # TODO(teardown): tune to the board's debounce time
+      - lambda: |-
+          auto outs = std::vector<esphome::output::BinaryOutput*>{
+            id(out_power), id(out_speed), id(out_jet_clean), id(out_timer)};
+          outs[which]->turn_off();
+      - delay: 250ms
+
+# Entity object_ids must match ESPHomePurifier in src/purifier_mcp/backends.py
+button:
+  - { platform: template, name: "press_power", on_press: [{ script.execute: { id: tap, which: 0 } }] }
+  - { platform: template, name: "press_speed", on_press: [{ script.execute: { id: tap, which: 1 } }] }
+  - { platform: template, name: "press_jet_clean", on_press: [{ script.execute: { id: tap, which: 2 } }] }
+  - { platform: template, name: "press_timer", on_press: [{ script.execute: { id: tap, which: 3 } }] }
+
+# ---------------------------------------------------------------------------
+# LED inputs: purifier LED current -> optocoupler -> ESP32 GPIO (pulled up).
+# If the LEDs turn out to be multiplexed, switch these to a sampled lambda.
+# ---------------------------------------------------------------------------
+binary_sensor:
+  - { platform: gpio, name: "led_power",      pin: { number: GPIO4,  inverted: true, mode: INPUT_PULLUP } }  # TODO(teardown)
+  - { platform: gpio, name: "led_speed_1",    pin: { number: GPIO5,  inverted: true, mode: INPUT_PULLUP } }  # TODO(teardown)
+  - { platform: gpio, name: "led_speed_2",    pin: { number: GPIO6,  inverted: true, mode: INPUT_PULLUP } }  # TODO(teardown)
+  - { platform: gpio, name: "led_speed_3",    pin: { number: GPIO7,  inverted: true, mode: INPUT_PULLUP } }  # TODO(teardown)
+  - { platform: gpio, name: "led_speed_auto", pin: { number: GPIO8,  inverted: true, mode: INPUT_PULLUP } }  # TODO(teardown)
+  - { platform: gpio, name: "led_jet_clean",  pin: { number: GPIO10, inverted: true, mode: INPUT_PULLUP } }  # TODO(teardown)
+  # Timer LEDs: the C3 SuperMini runs short of free pins here.
+  # TODO(teardown): add led_timer_1h / 2h / 4h via a GPIO expander or skip timer readback.
