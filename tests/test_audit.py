@@ -78,3 +78,48 @@ def test_jsonl_file_persists_across_restarts(tmp_path):
     lines = log.read_text().splitlines()
     assert [json.loads(line)["action"] for line in lines] == ["set_power", "set_timer"]
     assert len(make(log).history()) == 2
+
+
+def test_damaged_lines_are_skipped_not_fatal(tmp_path):
+    log = tmp_path / "actions.jsonl"
+    asyncio.run(make(log, power=False).set_power(True))
+    with log.open("a", encoding="utf-8") as f:
+        f.write('{"at": "2026-12-13T07:00:00+00:00", "action": "set_ti\n')  # cut off mid-write
+        f.write("null\n")
+        f.write("\n")
+    asyncio.run(make(log, power=True).set_timer(2))
+
+    rows, skipped = AuditLog(log).read()
+    assert [r["action"] for r in rows] == ["set_timer", "set_power"]
+    assert skipped == 2
+    assert len(make(log).history()) == 2
+
+
+def test_clean_log_reports_nothing_skipped(tmp_path):
+    log = tmp_path / "actions.jsonl"
+    asyncio.run(make(log, power=False).set_power(True))
+    assert AuditLog(log).read()[1] == 0
+    assert AuditLog(None).read() == ([], 0)
+
+
+def test_get_history_tool_flags_unreadable_lines(tmp_path, monkeypatch):
+    from purifier_mcp import server
+
+    log = tmp_path / "actions.jsonl"
+    log.write_text("not json\n")
+    monkeypatch.setattr(server, "_controller", make(log, power=False))
+    asyncio.run(server._controller.set_power(True))
+
+    result = asyncio.run(server.get_history())
+    assert result["ok"] is True
+    assert [r["action"] for r in result["actions"]] == ["set_power"]
+    assert result["unreadable_lines"] == 1
+
+
+def test_get_history_tool_omits_flag_when_clean(monkeypatch):
+    from purifier_mcp import server
+
+    monkeypatch.setattr(server, "_controller", make(power=False))
+    asyncio.run(server._controller.set_power(True))
+    result = asyncio.run(server.get_history())
+    assert "unreadable_lines" not in result

@@ -8,6 +8,7 @@ Short records of choices made and why. Newest first.
 **Decision:** Each control request writes one append-only JSONL line: time, request, state before and after (from the LEDs), buttons pressed, error, override reason. Status reads aren't logged.
 **Why:** The first question anyone asks about an agent operating equipment is "what did it do, and why?" Recording refusals matters as much as actions: it shows the guardrail working. JSONL keeps it greppable and easy to ship to a real log pipeline later.
 **Trade-off:** The file grows forever. At a few dozen actions a day that's years before it matters; rotation can come later.
+**Update:** A damaged line (process killed mid-write, hand edit) is skipped and counted, not fatal. `get_history` returns `unreadable_lines` when that happens, so the agent can say the record has a gap instead of the whole history going dark.
 
 ### 005 · Quiet hours are enforced in code, not in the prompt
 **Decision:** Speed 3 and jet clean are refused overnight before any button is pressed. The only way past is an `override_reason` quoting the person, which is logged.
