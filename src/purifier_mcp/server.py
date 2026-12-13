@@ -101,9 +101,16 @@ async def set_timer(hours: Literal[0, 1, 2, 4]) -> dict:
 @mcp.tool()
 async def get_history(limit: int = 20) -> dict:
     """Recent actions, newest first: what was asked, state before and after,
-    buttons pressed, and any refusals or overrides."""
+    buttons pressed, and any refusals or overrides.
+
+    If `unreadable_lines` is present, some log lines were damaged and skipped;
+    mention it if the person is relying on the history being complete."""
     limit = max(1, min(limit, 200))
-    return {"ok": True, "actions": _ctrl().history(limit)}
+    actions, skipped = _ctrl().audit.read(limit)
+    result: dict = {"ok": True, "actions": actions}
+    if skipped:
+        result["unreadable_lines"] = skipped
+    return result
 
 
 def main() -> None:

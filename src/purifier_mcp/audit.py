@@ -50,14 +50,36 @@ class AuditLog:
             f.write(json.dumps(asdict(entry)) + "\n")
 
     def recent(self, limit: int = 20) -> list[dict]:
+        return self.read(limit)[0]
+
+    def read(self, limit: int = 20) -> tuple[list[dict], int]:
+        """Newest-first entries, plus how many lines in the file couldn't be parsed.
+
+        A line can be damaged if the process dies mid-write or someone edits the
+        file by hand. One bad line shouldn't hide the rest of the history, so
+        it's skipped and counted rather than raised.
+        """
+        skipped = 0
         if self.path is None:
             rows = [asdict(e) for e in self._memory]
         elif self.path.exists():
-            with self.path.open(encoding="utf-8") as f:
-                rows = [json.loads(line) for line in f if line.strip()]
+            rows = []
+            with self.path.open(encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if not line.strip():
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        skipped += 1
+                        continue
+                    if not isinstance(row, dict):
+                        skipped += 1
+                        continue
+                    rows.append(row)
         else:
             rows = []
-        return rows[-limit:][::-1]  # newest first
+        return rows[-limit:][::-1], skipped  # newest first
 
 
 def now_iso() -> str:
