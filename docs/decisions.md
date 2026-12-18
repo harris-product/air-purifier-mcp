@@ -23,6 +23,7 @@ Short records of choices made and why. Newest first.
 **Decision:** Every action reads the LEDs back and fails loudly if the device didn't reach the requested state.
 **Why:** Step-through buttons mean a command is really "press N times". If anyone touches the purifier by hand, an open-loop system's idea of the state is wrong forever. Reading the LEDs costs two optocouplers per signal and removes that whole class of bug.
 **Trade-off:** More wiring, more pins. Timer readback may get dropped if GPIO runs out.
+**Update:** The hardware backend also refuses to guess when the LEDs don't make sense. If the purifier is on and zero or several speed LEDs are lit, it re-reads once (LEDs can be mid-change right after a press) and then fails with a clear error, rather than defaulting to `auto`. A wrong "confirmed" state is worse than an honest "can't tell".
 
 ### 002 · Simulator ships with the server
 **Decision:** The simulator implements the same backend interface as the hardware.
