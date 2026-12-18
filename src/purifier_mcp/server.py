@@ -23,7 +23,7 @@ from typing import Literal
 from mcp.server.mcpserver import MCPServer
 
 from .audit import AuditLog
-from .backends import ESPHomePurifier, SimulatedPurifier
+from .backends import ESPHomePurifier, LedReadError, SimulatedPurifier
 from .controller import ControlError, PurifierController
 from .model import Speed
 from .policy import Policy, PolicyViolation
@@ -54,7 +54,7 @@ async def _run(coro) -> dict:
         return {"ok": True, "state": state.to_dict()}
     except PolicyViolation as e:
         return {"ok": False, "blocked_by_policy": True, "error": str(e)}
-    except (ControlError, ValueError) as e:
+    except (ControlError, LedReadError, ValueError) as e:
         return {"ok": False, "error": str(e)}
 
 

@@ -48,7 +48,7 @@ Child lock is intentionally **not** exposed. [Here's why.](docs/decisions.md)
 git clone https://github.com/harris-product/air-purifier-mcp
 cd air-purifier-mcp
 pip install -e ".[dev]"
-pytest                      # 33 tests: control loop, quiet hours, audit log
+pytest                      # 39 tests: control loop, LED decoding, quiet hours, audit log
 purifier-mcp --simulate     # MCP server over stdio
 ```
 
