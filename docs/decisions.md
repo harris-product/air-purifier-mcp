@@ -24,6 +24,7 @@ Short records of choices made and why. Newest first.
 **Why:** Step-through buttons mean a command is really "press N times". If anyone touches the purifier by hand, an open-loop system's idea of the state is wrong forever. Reading the LEDs costs two optocouplers per signal and removes that whole class of bug.
 **Trade-off:** More wiring, more pins. Timer readback may get dropped if GPIO runs out.
 **Update:** The hardware backend also refuses to guess when the LEDs don't make sense. If the purifier is on and zero or several speed LEDs are lit, it re-reads once (LEDs can be mid-change right after a press) and then fails with a clear error, rather than defaulting to `auto`. A wrong "confirmed" state is worse than an honest "can't tell".
+**Update:** The same goes for a lost connection. When the ESP32 drops off the network (reboot, Wi-Fi), the cached LED readings are thrown away and the next call reconnects, instead of serving the last values seen as if they were current. While it can't be reached, tools return `device_unreachable: true` and the attempt is logged. A missing power-LED reading is an error too, not "off".
 
 ### 002 · Simulator ships with the server
 **Decision:** The simulator implements the same backend interface as the hardware.
