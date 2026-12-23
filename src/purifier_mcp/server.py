@@ -23,7 +23,7 @@ from typing import Literal
 from mcp.server.mcpserver import MCPServer
 
 from .audit import AuditLog
-from .backends import ESPHomePurifier, LedReadError, SimulatedPurifier
+from .backends import DeviceUnavailable, ESPHomePurifier, LedReadError, SimulatedPurifier
 from .controller import ControlError, PurifierController
 from .model import Speed
 from .policy import Policy, PolicyViolation
@@ -36,6 +36,8 @@ mcp = MCPServer(
         "Call get_status before acting if you are unsure of the current state. "
         "Speed 3 and jet clean are blocked during quiet hours; only pass override_reason "
         "when the person has explicitly asked for that mode, and quote their request. "
+        "If a result has device_unreachable, the purifier's state is unknown: say so "
+        "rather than guessing, and don't repeat the action until get_status succeeds. "
         "Use get_history to answer questions about what has been changed and when."
     ),
 )
@@ -54,6 +56,8 @@ async def _run(coro) -> dict:
         return {"ok": True, "state": state.to_dict()}
     except PolicyViolation as e:
         return {"ok": False, "blocked_by_policy": True, "error": str(e)}
+    except DeviceUnavailable as e:
+        return {"ok": False, "device_unreachable": True, "error": str(e)}
     except (ControlError, LedReadError, ValueError) as e:
         return {"ok": False, "error": str(e)}
 

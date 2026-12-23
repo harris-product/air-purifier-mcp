@@ -24,6 +24,10 @@ class LedReadError(RuntimeError):
     """The status LEDs don't describe a valid state, so we refuse to guess one."""
 
 
+class DeviceUnavailable(RuntimeError):
+    """The ESP32 can't be reached, so there is no fresh LED reading to report."""
+
+
 class PurifierBackend(Protocol):
     async def press(self, button: Button) -> None: ...
     async def read_state(self) -> PurifierState: ...
@@ -78,6 +82,8 @@ class ESPHomePurifier:
     LED_TIMER: ClassVar[dict[str, int]] = {"led_timer_1h": 1, "led_timer_2h": 2, "led_timer_4h": 4}
     # How long to wait before re-reading LEDs that looked inconsistent.
     settle_s: ClassVar[float] = 0.3
+    # How long to wait after connecting for the first LED states to arrive.
+    initial_states_s: ClassVar[float] = 0.5
 
     def __init__(self, host: str, encryption_key: str | None = None, port: int = 6053) -> None:
         self.host, self.port, self.key = host, port, encryption_key
@@ -93,8 +99,15 @@ class ESPHomePurifier:
         from aioesphomeapi import APIClient  # optional dependency
 
         client = APIClient(self.host, self.port, None, noise_psk=self.key)
-        await client.connect(login=True)
-        entities, _ = await client.list_entities_services()
+        try:
+            await client.connect(on_stop=self._on_stop, login=True)
+            entities, _ = await client.list_entities_services()
+        except Exception as e:  # refused, timed out, bad key, dropped mid-handshake
+            self._forget_connection()
+            raise DeviceUnavailable(
+                f"Can't reach the purifier at {self.host}:{self.port} ({e}). "
+                "Check it's plugged in and on the network; its state is unknown."
+            ) from e
         for e in entities:
             kind = type(e).__name__
             if kind == "ButtonInfo":
@@ -109,7 +122,20 @@ class ESPHomePurifier:
 
         client.subscribe_states(on_state)
         self._client = client
-        await asyncio.sleep(0.5)  # let initial states arrive
+        await asyncio.sleep(self.initial_states_s)  # let initial states arrive
+
+    async def _on_stop(self, expected_disconnect: bool) -> None:
+        """Called by aioesphomeapi when the connection ends (ESP32 reboot, Wi-Fi drop)."""
+        self._forget_connection()
+
+    def _forget_connection(self) -> None:
+        # Cached LED values stop being true the moment the connection goes.
+        # Clearing them means the next call reconnects and reads fresh state
+        # instead of reporting what the LEDs showed before the drop.
+        self._client = None
+        self._leds.clear()
+        self._buttons.clear()
+        self._sensor_keys.clear()
 
     async def press(self, button: Button) -> None:
         async with self._lock:
@@ -117,7 +143,14 @@ class ESPHomePurifier:
             key = self._buttons.get(f"press_{button.value}")
             if key is None:
                 raise RuntimeError(f"Firmware has no button 'press_{button.value}'")
-            self._client.button_command(key)
+            try:
+                self._client.button_command(key)
+            except Exception as e:  # connection went away between calls
+                self._forget_connection()
+                raise DeviceUnavailable(
+                    f"Lost connection to the purifier while pressing {button.value} ({e}). "
+                    "The press may not have happened; read the status again before retrying."
+                ) from e
             # Give the purifier's MCU time to react and update its LEDs.
             await asyncio.sleep(0.4)
 
@@ -133,7 +166,13 @@ class ESPHomePurifier:
 
     @classmethod
     def _decode(cls, leds: dict[str, bool]) -> PurifierState:
-        power = leds.get("led_power", False)
+        if "led_power" not in leds:
+            # No reading yet (just connected, or the sensor isn't reporting).
+            # Defaulting to "off" would be a guess.
+            raise LedReadError(
+                "No reading from the power LED yet. Check the purifier or the LED wiring."
+            )
+        power = leds["led_power"]
         lit = [s for name, s in cls.LED_SPEED.items() if leds.get(name)]
         if power and len(lit) != 1:
             # While running, exactly one speed LED should be lit. Guessing here
