@@ -7,10 +7,15 @@ button by hand in the meantime.
 
 Every request is checked against the operating policy before any button
 is pressed, and every request (including refusals) goes into the audit log.
+
+Requests run one at a time. MCP clients can issue tool calls in parallel, and
+two button sequences interleaved on a step-through device would each miscount
+presses and log the other's.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from .audit import AuditEntry, AuditLog, now_iso
@@ -36,9 +41,13 @@ class PurifierController:
         self.audit = audit or AuditLog(path=None)
         self.max_attempts = max_attempts
         self._presses: list[str] = []
+        # One action at a time, and no status reads mid-action (which would
+        # report a transient state such as speed 3 on the way from 2 to auto).
+        self._lock = asyncio.Lock()
 
     async def status(self) -> PurifierState:
-        return await self.backend.read_state()
+        async with self._lock:
+            return await self.backend.read_state()
 
     async def _set_power(self, on: bool) -> PurifierState:
         for _ in range(self.max_attempts):
@@ -103,6 +112,16 @@ class PurifierController:
     # --- internals -----------------------------------------------------------
 
     async def _act(
+        self,
+        action: str,
+        args: dict,
+        override_reason: str | None,
+        run: Callable[[], Awaitable[PurifierState]],
+    ) -> PurifierState:
+        async with self._lock:
+            return await self._act_locked(action, args, override_reason, run)
+
+    async def _act_locked(
         self,
         action: str,
         args: dict,

@@ -4,6 +4,11 @@ Short records of choices made and why. Newest first.
 
 ---
 
+### 007 · One action at a time
+**Decision:** The controller holds a lock for the whole of each control request (read, press, verify, log), and `get_status` waits for it too.
+**Why:** MCP clients can call tools in parallel, and Claude often does ("speed 2 and a 2-hour timer" can arrive as two calls in one turn). On step-through buttons each request plans its presses from a reading, so two interleaved sequences each see the other's half-finished state: results came back mid-flight and each audit entry listed the other request's presses. Serialising is the simple fix, and it matches the device: it only has one set of fingers.
+**Trade-off:** A second request waits for the first, roughly 0.4 s per press on hardware. Fine for a purifier; a long queue would be a sign the agent is thrashing.
+
 ### 006 · Log every request, including refusals
 **Decision:** Each control request writes one append-only JSONL line: time, request, state before and after (from the LEDs), buttons pressed, error, override reason. Status reads aren't logged.
 **Why:** The first question anyone asks about an agent operating equipment is "what did it do, and why?" Recording refusals matters as much as actions: it shows the guardrail working. JSONL keeps it greppable and easy to ship to a real log pipeline later.
