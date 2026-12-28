@@ -16,7 +16,7 @@ Claude ──MCP──► purifier-mcp ──ESPHome API (LAN)──► ESP32-C3
                      └─────────── LED state ◄────────────┘◄──optocouplers──── purifier status LEDs
 ```
 
-Every action is **policy check → press → read LEDs → verify → log**. The purifier's buttons only step through modes (1 → 2 → 3 → auto), so the server works out how many presses it needs, makes them, then checks the LEDs. If someone has pressed a button by hand in the meantime, the next command still lands correctly, and if the device doesn't reach the requested state the agent is told so.
+Every action is **policy check → press → read LEDs → verify → log**. The purifier's buttons only step through modes (1 → 2 → 3 → auto), so the server works out how many presses it needs, makes them, then checks the LEDs. If someone has pressed a button by hand in the meantime, the next command still lands correctly, and if the device doesn't reach the requested state the agent is told so. If the agent fires several tool calls at once, they run one after another so their presses never interleave.
 
 ## Agent tools
 
@@ -48,7 +48,7 @@ Child lock is intentionally **not** exposed. [Here's why.](docs/decisions.md)
 git clone https://github.com/harris-product/air-purifier-mcp
 cd air-purifier-mcp
 pip install -e ".[dev]"
-pytest                      # 44 tests: control loop, LED decoding, reconnects, quiet hours, audit log
+pytest                      # 48 tests: control loop, LED decoding, reconnects, parallel calls, quiet hours, audit log
 purifier-mcp --simulate     # MCP server over stdio
 ```
 
